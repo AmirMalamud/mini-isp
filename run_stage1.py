@@ -11,6 +11,10 @@ Writes to output/:
     stage1_raw_colored.png   each pixel tinted by the color of its filter
     stage1_crop_zoom.png     a zoomed-in crop with the 2x2 RGGB pattern labeled
     stage1_raw.npy           the actual 10-bit raw data, for the next stages
+    gt_linear.npy            clean ground truth: linear sRGB (no mosaic, no noise)
+    gt_camera.npy            clean ground truth: camera RGB, after the sensor color model
+
+Use --no-color-cast to skip the sensor color model (then gt_camera == gt_linear).
 """
 
 import argparse
@@ -120,6 +124,8 @@ def main():
                         help="read noise standard deviation, in electrons")
     parser.add_argument("--seed", type=int, default=0,
                         help="random seed for reproducible noise")
+    parser.add_argument("--no-color-cast", action="store_true",
+                        help="skip the sensor color model (mosaic linear sRGB directly)")
     args = parser.parse_args()
 
     out_dir = Path(args.output)
@@ -132,7 +138,26 @@ def main():
     linear = sensor.srgb_to_linear(img)
     print(f"2. linearized  mean {img.mean():.3f} -> {linear.mean():.3f} (linear is darker)")
 
-    mosaic = sensor.make_bayer_rggb(linear)
+    if args.no_color_cast:
+        camera = linear
+        print("2b. color      skipped (--no-color-cast)")
+    else:
+        camera = sensor.apply_sensor_color(linear)
+    # reshape(-1, 3) views the (H, W, 3) image as an (H*W, 3) table, one row
+    # per pixel (-1 = "work out this size"), so mean(axis=0) gives one mean
+    # per channel: [mean R, mean G, mean B].
+    # dtype=np.float64: the sum runs over ~18 million pixels, and a float32
+    # accumulator has only a 24-bit mantissa (about 7 significant digits).
+    # Once the running sum is in the millions, each new value of ~0.3 is
+    # rounded to the sum's coarse resolution, so low bits are lost on every
+    # addition and the error builds up. A double accumulator (53 bits) avoids
+    # that; it's like summing into `double` instead of `float` in C.
+    mean_before = linear.reshape(-1, 3).mean(axis=0, dtype=np.float64)
+    mean_after = camera.reshape(-1, 3).mean(axis=0, dtype=np.float64)
+    print(f"2b. channel means (R, G, B): before {np.round(mean_before, 3)}"
+          f" -> after {np.round(mean_after, 3)}")
+
+    mosaic = sensor.make_bayer_rggb(camera)
     print(f"3. mosaic      {mosaic.shape} single channel")
 
     noisy = sensor.add_sensor_noise(mosaic, args.full_well, args.read_noise, args.seed)
@@ -145,6 +170,12 @@ def main():
     raw01 = raw.astype(np.float32) / MAX_CODE  # back to [0, 1] for display
 
     np.save(out_dir / "stage1_raw.npy", raw)
+
+    # Clean ground truths for PSNR in later stages. Crop them to the mosaic
+    # size (even width and height) so they line up pixel for pixel.
+    h, w = mosaic.shape
+    np.save(out_dir / "gt_linear.npy", linear[:h, :w])
+    np.save(out_dir / "gt_camera.npy", camera[:h, :w])
 
     gray = to_display(raw01)
     cv2.imwrite(str(out_dir / "stage1_raw_gray.png"),

@@ -4,8 +4,8 @@ Camera sensor simulator.
 We start from an ordinary photo (e.g. a JPEG) and work *backwards* to what a
 camera sensor would have recorded before any processing happened:
 
-    load_image  ->  srgb_to_linear  ->  make_bayer_rggb  ->  add_sensor_noise  ->  quantize
-    (8-bit RGB)     (linear light)      (1 channel)          (realistic noise)     (10-bit ints)
+    load_image  ->  srgb_to_linear  ->  apply_sensor_color  ->  make_bayer_rggb  ->  add_sensor_noise  ->  quantize
+    (8-bit RGB)     (linear light)      (camera RGB)            (1 channel)          (realistic noise)     (10-bit ints)
 
 Each step is a separate function so you can inspect the result in between.
 
@@ -101,6 +101,43 @@ def linear_to_srgb(linear):
         linear * 12.92,
         1.055 * linear ** (1 / 2.4) - 0.055,
     ).astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Step 2b: sensor color response (linear sRGB -> "camera RGB")
+# ---------------------------------------------------------------------------
+# Color mixing (crosstalk) matrix. Row i says how much of the true R, G and B
+# light ends up in camera channel i. Each row sums to 1, so a neutral gray
+# stays the same brightness after mixing (before the gains below).
+M_MIX = np.array([[0.80, 0.15, 0.05],
+                  [0.10, 0.80, 0.10],
+                  [0.05, 0.20, 0.75]], dtype=np.float32)
+
+# Per-channel sensitivity (R, G, B), applied after the matrix. Silicon plus
+# the green filter respond most strongly to green, so raw images look green.
+SENSOR_GAINS = np.array([0.5, 1.0, 0.6], dtype=np.float32)
+
+
+def apply_sensor_color(linear):
+    """Convert linear sRGB into the sensor's own "camera RGB".
+
+    Real color filters overlap (a red filter also passes some green light),
+    which mixes the channels; that's what M_MIX models. The channels also
+    differ in sensitivity (SENSOR_GAINS). Undoing both is the job of later
+    white-balance and color-correction stages.
+    """
+    # `@` is matrix multiplication. linear has shape (H, W, 3), and NumPy
+    # treats it as H*W row vectors of length 3, so this computes, per pixel:
+    #     for (i = 0; i < 3; i++)
+    #         cam[i] = M[i][0]*lin[0] + M[i][1]*lin[1] + M[i][2]*lin[2];
+    # We use M_MIX.T (the transpose) because the pixel is a *row* vector:
+    # row @ M.T is the same as M @ column.
+    cam = linear @ M_MIX.T
+
+    # Broadcasting: multiplying (H, W, 3) by shape (3,) applies gain[c] to
+    # channel c of every pixel, like `cam[y][x][c] *= gain[c]` in a loop.
+    # Because the rows sum to 1 and every gain is <= 1, the values stay in [0, 1].
+    return (cam * SENSOR_GAINS).astype(np.float32)
 
 
 # ---------------------------------------------------------------------------

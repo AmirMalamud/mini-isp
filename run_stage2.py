@@ -7,11 +7,12 @@ Usage (from the project root, with the virtual environment active):
 
 Reads:
     output/stage1_raw.npy   10-bit RGGB mosaic from stage 1
-    data/input.jpg          the original photo, used as the "ground truth"
+    output/gt_camera.npy    noise-free camera RGB from stage 1 (the "ground truth")
 
 Writes to output/:
-    stage2_demosaic.png        the full demosaiced image (gamma applied for viewing)
-    stage2_crop_compare.png    zoomed crops: original vs. demosaiced
+    stage2_camera_preview.png  the demosaiced camera RGB, gamma only, no white
+                               balance (so the sensor's green cast is visible)
+    stage2_crop_compare.png    zoomed crops: ground truth vs. demosaiced
 """
 
 import argparse
@@ -43,7 +44,7 @@ def save_crop_compare(path, reference, result, crops):
     fig, axes = plt.subplots(len(crops), 2, figsize=(10, 5 * len(crops)),
                              squeeze=False)  # always return a 2D grid of axes
     for row, (label, y0, x0, size) in enumerate(crops):
-        for col, (title, img) in enumerate([("Original (noise-free)", reference),
+        for col, (title, img) in enumerate([("Ground truth (noise-free)", reference),
                                             ("Bilinear demosaic", result)]):
             crop = img[y0:y0 + size, x0:x0 + size]
             ax = axes[row, col]
@@ -60,8 +61,8 @@ def save_crop_compare(path, reference, result, crops):
 def main():
     parser = argparse.ArgumentParser(description="Stage 2: bilinear demosaic")
     parser.add_argument("--raw", default="output/stage1_raw.npy")
-    parser.add_argument("--input", default="data/input.jpg",
-                        help="original photo (used for the PSNR reference)")
+    parser.add_argument("--gt", default="output/gt_camera.npy",
+                        help="noise-free camera RGB from stage 1 (PSNR reference)")
     parser.add_argument("--output", default="output")
     args = parser.parse_args()
 
@@ -74,10 +75,14 @@ def main():
     h, w = mosaic.shape
     print(f"raw mosaic      {raw.shape} {raw.dtype}, codes [{raw.min()}, {raw.max()}]")
 
-    # --- Rebuild the noise-free ground truth, as in stage 1 ----------------
-    # Stage 1 dropped the last row/column if the size was odd, so crop the
-    # reference to the same (h, w).
-    reference = sensor.srgb_to_linear(sensor.load_image(args.input))[:h, :w]
+    # --- Load the noise-free ground truth saved by stage 1 ------------------
+    # The mosaic was sampled from camera RGB (after the sensor color model),
+    # so that's what the demosaiced result should be compared against.
+    # Stage 1 already cropped it to the mosaic size.
+    reference = np.load(args.gt)
+    if reference.shape[:2] != (h, w):
+        raise ValueError(f"{args.gt} has shape {reference.shape}, expected ({h}, {w}, 3); "
+                         "re-run run_stage1.py")
 
     # --- Demosaic ---------------------------------------------------------
     rgb = demosaic.demosaic_bilinear(mosaic)
@@ -91,13 +96,15 @@ def main():
     #    much of the error is sensor noise rather than demosaicing.
     clean_rgb = demosaic.demosaic_bilinear(sensor.make_bayer_rggb(reference))
     p_clean = demosaic.psnr(reference, clean_rgb)
-    print(f"PSNR vs. noise-free linear original: {p_full:.2f} dB")
+    print(f"PSNR vs. noise-free camera RGB:      {p_full:.2f} dB")
     print(f"  (demosaic of a noise-free mosaic:  {p_clean:.2f} dB, interpolation error only)")
 
     # --- Save outputs -------------------------------------------------------
+    # Camera RGB with only the display gamma applied: no white balance or
+    # color correction yet, so the sensor's green cast is visible.
     display = sensor.linear_to_srgb(rgb)
     img8 = (display * 255 + 0.5).astype(np.uint8)
-    cv2.imwrite(str(out_dir / "stage2_demosaic.png"),
+    cv2.imwrite(str(out_dir / "stage2_camera_preview.png"),
                 cv2.cvtColor(img8, cv2.COLOR_RGB2BGR))  # OpenCV writes BGR
 
     # Skip crops that don't fit, e.g. when running on a different photo.
