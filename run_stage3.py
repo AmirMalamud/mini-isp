@@ -52,7 +52,8 @@ def save_crop_compare(path, images, crops):
     plt.close(fig)
 
 
-def main():
+def main(argv=None):
+    """Run stage 3. `argv`: argument list, or None for the real command line."""
     parser = argparse.ArgumentParser(description="Stage 3: white balance + CCM")
     parser.add_argument("--wb", choices=["grayworld", "oracle"], default="grayworld",
                         help="white-balance method for the saved image")
@@ -62,7 +63,7 @@ def main():
     parser.add_argument("--gt", default="output/gt_linear.npy",
                         help="noise-free linear sRGB from stage 1 (PSNR reference)")
     parser.add_argument("--output", default="output")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -92,10 +93,11 @@ def main():
     results = {name: process(rgb, g, ccm) for name, g in gains.items()}
 
     # --- Quality: PSNR in linear space after WB + CCM ----------------------
+    psnrs = {name: demosaic.psnr(reference, img) for name, img in results.items()}
     print("\nPSNR vs. noise-free linear sRGB (after WB + CCM):")
-    for name, img in results.items():
+    for name, p in psnrs.items():
         mark = "  <- used" if name == args.wb else ""
-        print(f"  {name:<10} {demosaic.psnr(reference, img):6.2f} dB{mark}")
+        print(f"  {name:<10} {p:6.2f} dB{mark}")
 
     # --- Final image -------------------------------------------------------
     final = results[args.wb]
@@ -120,6 +122,7 @@ def main():
         print("note: crop positions are outside this image; skipped crop figure")
 
     print(f"\nSaved {out_path.name} and stage3_crop_compare.png to {out_dir.resolve()}")
+    return {"psnr": psnrs, "gains": gains}
 
 
 if __name__ == "__main__":

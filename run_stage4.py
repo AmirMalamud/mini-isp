@@ -60,13 +60,14 @@ def run_one(mosaic, placement, method, params):
     return denoise.denoise_rgb(demosaic.demosaic_bilinear(mosaic), method, **params)
 
 
-def main():
+def main(argv=None):
+    """Run stage 4. `argv`: argument list, or None for the real command line."""
     parser = argparse.ArgumentParser(description="Stage 4: denoising before vs. after demosaic")
     parser.add_argument("--raw", default="output/stage1_raw.npy")
     parser.add_argument("--gt", default="output/gt_camera.npy",
                         help="noise-free camera RGB from stage 1 (PSNR reference)")
     parser.add_argument("--output", default="output")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -131,6 +132,8 @@ def main():
         print("note: crop positions are outside this image; skipped crop figure")
 
     print(f"Saved outputs to {out_dir.resolve()}")
+    return {"psnr_baseline": p_base, "psnr_best": p_win,
+            "best": f"{winner} demosaic, {label_win}"}
 
 
 if __name__ == "__main__":

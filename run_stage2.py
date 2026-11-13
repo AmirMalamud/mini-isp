@@ -59,13 +59,14 @@ def save_crop_compare(path, reference, result, crops):
     plt.close(fig)
 
 
-def main():
+def main(argv=None):
+    """Run stage 2. `argv`: argument list, or None for the real command line."""
     parser = argparse.ArgumentParser(description="Stage 2: bilinear demosaic")
     parser.add_argument("--raw", default="output/stage1_raw.npy")
     parser.add_argument("--gt", default="output/gt_camera.npy",
                         help="noise-free camera RGB from stage 1 (PSNR reference)")
     parser.add_argument("--output", default="output")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -120,6 +121,7 @@ def main():
         print("note: crop positions are outside this image; skipped crop figure")
 
     print(f"Saved outputs to {out_dir.resolve()}")
+    return {"psnr": p_full, "psnr_clean": p_clean}
 
 
 if __name__ == "__main__":

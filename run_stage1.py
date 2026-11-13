@@ -114,9 +114,15 @@ def save_crop_zoom(path, raw_codes, colored_display, size=8):
     plt.close(fig)
 
 
-def main():
+def main(argv=None):
+    """Run stage 1. `argv` is a list of command-line style arguments, e.g.
+    ["--input", "x.jpg"]; None means "use the real command line" (sys.argv).
+    This lets run_pipeline.py call main() directly instead of starting a
+    new Python process."""
     parser = argparse.ArgumentParser(description="Stage 1: sensor simulation")
     parser.add_argument("--input", default="data/input.jpg")
+    parser.add_argument("--max-size", type=int, default=None,
+                        help="downscale so the long side is at most this many pixels")
     parser.add_argument("--output", default="output")
     parser.add_argument("--full-well", type=float, default=10000.0,
                         help="electrons at full scale (lower = noisier)")
@@ -126,7 +132,7 @@ def main():
                         help="random seed for reproducible noise")
     parser.add_argument("--no-color-cast", action="store_true",
                         help="skip the sensor color model (mosaic linear sRGB directly)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)  # like `mkdir -p`
@@ -134,6 +140,16 @@ def main():
     # --- The five sensor-simulation steps -------------------------------
     img = sensor.load_image(args.input)
     print(f"1. loaded      {img.shape} {img.dtype}, range [{img.min():.3f}, {img.max():.3f}]")
+
+    h, w = img.shape[:2]
+    if args.max_size and max(h, w) > args.max_size:
+        scale = args.max_size / max(h, w)
+        # cv2.resize takes (width, height), the opposite of NumPy's (rows, cols).
+        # INTER_AREA averages all source pixels that fall into each output
+        # pixel, which is the right choice for shrinking (it avoids aliasing).
+        img = cv2.resize(img, (round(w * scale), round(h * scale)),
+                         interpolation=cv2.INTER_AREA)
+        print(f"   downscaled  to {img.shape} (--max-size {args.max_size})")
 
     linear = sensor.srgb_to_linear(img)
     print(f"2. linearized  mean {img.mean():.3f} -> {linear.mean():.3f} (linear is darker)")
@@ -187,6 +203,7 @@ def main():
     save_crop_zoom(out_dir / "stage1_crop_zoom.png", raw, colored)
 
     print(f"Saved outputs to {out_dir.resolve()}")
+    return {"shape": raw.shape}
 
 
 if __name__ == "__main__":
