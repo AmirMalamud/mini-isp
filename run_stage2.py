@@ -13,6 +13,7 @@ Writes to output/:
     stage2_camera_preview.png  the demosaiced camera RGB, gamma only, no white
                                balance (so the sensor's green cast is visible)
     stage2_crop_compare.png    zoomed crops: ground truth vs. demosaiced
+    stage2_rgb.npy             the demosaiced camera RGB (float32), input for stage 3
 """
 
 import argparse
@@ -100,6 +101,10 @@ def main():
     print(f"  (demosaic of a noise-free mosaic:  {p_clean:.2f} dB, interpolation error only)")
 
     # --- Save outputs -------------------------------------------------------
+    # Unclipped float32 data for stage 3 (white balance can bring values
+    # slightly above 1 back into range, so we keep them).
+    np.save(out_dir / "stage2_rgb.npy", rgb.astype(np.float32))
+
     # Camera RGB with only the display gamma applied: no white balance or
     # color correction yet, so the sensor's green cast is visible.
     display = sensor.linear_to_srgb(rgb)
