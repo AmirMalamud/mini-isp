@@ -37,12 +37,7 @@ def to_display(linear):
     re-apply the sRGB gamma curve, the inverse of sensor.srgb_to_linear.
     The saved .npy raw data is not affected.
     """
-    linear = np.clip(linear, 0.0, 1.0)
-    return np.where(
-        linear <= 0.0031308,
-        linear * 12.92,
-        1.055 * linear ** (1 / 2.4) - 0.055,
-    )
+    return sensor.linear_to_srgb(linear)
 
 
 def save_rgb(path, rgb01):

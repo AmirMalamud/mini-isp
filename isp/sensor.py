@@ -89,6 +89,20 @@ def srgb_to_linear(img):
     ).astype(np.float32)
 
 
+def linear_to_srgb(linear):
+    """Inverse of srgb_to_linear: re-apply the sRGB gamma for display.
+
+    Linear data looks very dark on a normal screen, so we use this when
+    saving images for viewing. Values are clipped to [0, 1] first.
+    """
+    linear = np.clip(linear, 0.0, 1.0)
+    return np.where(
+        linear <= 0.0031308,
+        linear * 12.92,
+        1.055 * linear ** (1 / 2.4) - 0.055,
+    ).astype(np.float32)
+
+
 # ---------------------------------------------------------------------------
 # Step 3: build an RGGB Bayer mosaic (one value per pixel)
 # ---------------------------------------------------------------------------
