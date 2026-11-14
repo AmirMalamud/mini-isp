@@ -13,16 +13,19 @@ Writes to output/:
     stage4_rgb.npy             best denoised camera RGB (float32); use it with
                                python run_stage3.py --rgb output/stage4_rgb.npy
     stage4_crop_compare.png    ground truth | no denoise | best before | best after
+    stage4_best.json           all sweep results and the best settings per placement
 """
 
 import argparse
+import json
 import time
 from pathlib import Path
 
 import numpy as np
 
 from isp import demosaic, denoise
-from run_stage2 import CROPS, MAX_CODE        # same crops and 10-bit scaling as stage 2
+import crops
+from run_stage2 import MAX_CODE               # same 10-bit scaling as stage 2
 from run_stage3 import save_crop_compare      # generic N-column crop figure
 
 # The parameter sweep: (placement, method, params). For "before" the sigmas
@@ -100,7 +103,8 @@ def main(argv=None):
         rows.append((placement, method, format_params(placement, params), p, seconds))
         print(f"  ran {placement:<6} {method:<9} {format_params(placement, params):<52} {seconds:5.1f} s")
         if placement not in best or p > best[placement][0]:
-            best[placement] = (p, f"{method}, {format_params(placement, params)}", rgb)
+            best[placement] = (p, f"{method}, {format_params(placement, params)}", rgb,
+                               method, params)
 
     # --- Results table -----------------------------------------------------------
     print(f"\n{'placement':<10} {'method':<10} {'params':<52} {'PSNR':>7} {'delta':>8}")
@@ -112,24 +116,33 @@ def main(argv=None):
 
     # --- Save the overall best result ------------------------------------------
     winner = max(best, key=lambda k: best[k][0])  # placement with the highest PSNR
-    p_win, label_win, rgb_win = best[winner]
+    p_win, label_win, rgb_win = best[winner][:3]
     np.save(out_dir / "stage4_rgb.npy", rgb_win.astype(np.float32))
     print(f"\nBest overall: {winner} demosaic, {label_win}: {p_win:.2f} dB "
           f"({p_win - p_base:+.2f} dB) -> stage4_rgb.npy")
 
+    # Small JSON record of the sweep, so make_figures.py can redo the best
+    # settings on small crops instead of storing more 220 MB images.
+    summary = {
+        "baseline_psnr": p_base,
+        "winner": winner,
+        "best": {pl: {"method": b[3], "params": b[4], "psnr": b[0], "label": b[1]}
+                 for pl, b in best.items()},
+        "sweep": [{"placement": r[0], "method": r[1], "params": r[2], "psnr": r[3]}
+                  for r in rows],
+    }
+    (out_dir / "stage4_best.json").write_text(json.dumps(summary, indent=2))
+
     # --- Crop comparison ---------------------------------------------------------
-    crops = [c for c in CROPS if c[1] + c[3] <= h and c[2] + c[3] <= w]
-    if crops:
-        save_crop_compare(out_dir / "stage4_crop_compare.png",
-                          [("Ground truth", reference),
-                           (f"No denoise ({p_base:.2f} dB)", baseline),
-                           (f"Best before ({best['before'][0]:.2f} dB)\n{best['before'][1]}",
-                            best["before"][2]),
-                           (f"Best after ({best['after'][0]:.2f} dB)\n{best['after'][1]}",
-                            best["after"][2])],
-                          crops)
-    else:
-        print("note: crop positions are outside this image; skipped crop figure")
+    crop_list = crops.load_crops(Path(args.raw).parent, h, w)
+    save_crop_compare(out_dir / "stage4_crop_compare.png",
+                      [("Ground truth", reference),
+                       (f"No denoise ({p_base:.2f} dB)", baseline),
+                       (f"Best before ({best['before'][0]:.2f} dB)\n{best['before'][1]}",
+                        best["before"][2]),
+                       (f"Best after ({best['after'][0]:.2f} dB)\n{best['after'][1]}",
+                        best["after"][2])],
+                      crop_list)
 
     print(f"Saved outputs to {out_dir.resolve()}")
     return {"psnr_baseline": p_base, "psnr_best": p_win,

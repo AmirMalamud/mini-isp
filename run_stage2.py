@@ -26,18 +26,11 @@ matplotlib.use("Agg")  # draw to files only; no window needs to open
 import matplotlib.pyplot as plt
 import numpy as np
 
+import crops
 from isp import demosaic, sensor
 
 BITS = 10
 MAX_CODE = (1 << BITS) - 1
-
-# Crops to compare: (label, top row, left column, size). The positions are
-# for the 5712x3213 lake photo in data/input.jpg. Keep them even so each
-# crop starts on an R pixel of the RGGB pattern.
-CROPS = [
-    ("Horizon / shoreline", 1836, 3000, 48),
-    ("Grass", 3000, 4400, 48),
-]
 
 
 def save_crop_compare(path, reference, result, crops):
@@ -113,12 +106,9 @@ def main(argv=None):
     cv2.imwrite(str(out_dir / "stage2_camera_preview.png"),
                 cv2.cvtColor(img8, cv2.COLOR_RGB2BGR))  # OpenCV writes BGR
 
-    # Skip crops that don't fit, e.g. when running on a different photo.
-    crops = [c for c in CROPS if c[1] + c[3] <= h and c[2] + c[3] <= w]
-    if crops:
-        save_crop_compare(out_dir / "stage2_crop_compare.png", reference, rgb, crops)
-    else:
-        print("note: crop positions are outside this image; skipped crop figure")
+    # Crop positions written by stage 1 next to the raw file (see crops.py).
+    crop_list = crops.load_crops(Path(args.raw).parent, h, w)
+    save_crop_compare(out_dir / "stage2_crop_compare.png", reference, rgb, crop_list)
 
     print(f"Saved outputs to {out_dir.resolve()}")
     return {"psnr": p_full, "psnr_clean": p_clean}

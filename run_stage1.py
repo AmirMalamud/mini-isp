@@ -11,6 +11,7 @@ Writes to output/:
     stage1_raw_colored.png   each pixel tinted by the color of its filter
     stage1_crop_zoom.png     a zoomed-in crop with the 2x2 RGGB pattern labeled
     stage1_raw.npy           the actual 10-bit raw data, for the next stages
+    crops.json               crop positions for the comparison figures (see crops.py)
     gt_linear.npy            clean ground truth: linear sRGB (no mosaic, no noise)
     gt_camera.npy            clean ground truth: camera RGB, after the sensor color model
 
@@ -27,6 +28,7 @@ matplotlib.use("Agg")  # draw to files only; no window needs to open
 import matplotlib.pyplot as plt
 import numpy as np
 
+import crops
 from isp import sensor
 
 BITS = 10
@@ -192,6 +194,10 @@ def main(argv=None):
     h, w = mosaic.shape
     np.save(out_dir / "gt_linear.npy", linear[:h, :w])
     np.save(out_dir / "gt_camera.npy", camera[:h, :w])
+
+    # Crop positions for this image at this size, used by the later stages'
+    # comparison figures (see crops.py).
+    crops.save_crops(out_dir / "crops.json", crops.crops_for(Path(args.input).stem, h, w))
 
     gray = to_display(raw01)
     cv2.imwrite(str(out_dir / "stage1_raw_gray.png"),

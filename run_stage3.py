@@ -26,8 +26,8 @@ matplotlib.use("Agg")  # draw to files only; no window needs to open
 import matplotlib.pyplot as plt
 import numpy as np
 
+import crops
 from isp import color, demosaic
-from run_stage2 import CROPS  # same crop positions as stage 2
 
 
 def process(rgb, gains, ccm):
@@ -111,15 +111,12 @@ def main(argv=None):
 
     # --- Crop comparison (no tone mapping, so all three are comparable) ------
     h, w = rgb.shape[:2]
-    crops = [c for c in CROPS if c[1] + c[3] <= h and c[2] + c[3] <= w]
-    if crops:
-        save_crop_compare(out_dir / "stage3_crop_compare.png",
-                          [("Ground truth", reference),
-                           ("Gray-world WB + CCM", results["grayworld"]),
-                           ("Oracle WB + CCM", results["oracle"])],
-                          crops)
-    else:
-        print("note: crop positions are outside this image; skipped crop figure")
+    crop_list = crops.load_crops(Path(args.rgb).parent, h, w)
+    save_crop_compare(out_dir / "stage3_crop_compare.png",
+                      [("Ground truth", reference),
+                       ("Gray-world WB + CCM", results["grayworld"]),
+                       ("Oracle WB + CCM", results["oracle"])],
+                      crop_list)
 
     print(f"\nSaved {out_path.name} and stage3_crop_compare.png to {out_dir.resolve()}")
     return {"psnr": psnrs, "gains": gains}
