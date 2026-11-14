@@ -1,7 +1,7 @@
 # mini-isp
 
 A small camera **image signal processor (ISP)** in Python. It simulates a raw Bayer sensor from an ordinary photo, then rebuilds the image stage by stage: demosaicing, denoising, white balance and color correction. Each stage is measured with PSNR against a noise-free ground truth.
-I built it to learn camera ISP algorithms hands-on. Because the "sensor" is simulated, the right answer is always known, so every algorithm choice can be measured instead of judged by eye.
+I built mini-isp to understand the complexity, and the beauty, of how a camera turns light into an image, to broaden my knowledge of image processing, and to learn to work with an AI coding assistant thoughtfully and efficiently. Because the "sensor" is simulated, the right answer is always known, so every algorithm choice can be measured instead of judged by eye.
 
 ![Lake: pipeline overview](docs/images/input_pipeline.jpg)
 ![Waterfall: pipeline overview](docs/images/waterfall_pipeline.jpg)
@@ -30,7 +30,7 @@ Stages are numbered in the order they were built. `run_pipeline.py` runs denoisi
 The photo is decoded to linear light. A sensor color response is applied: crosstalk between color channels, then per-channel sensitivity. The result is sampled through an RGGB color filter array, shot noise and read noise are added, and it is quantized to 10 bits:
 
 $$
-\text{lin} = \left(\tfrac{c + 0.055}{1.055}\right)^{2.4},\qquad
+\text{lin} = \begin{cases} c / 12.92, & c \le 0.04045 \\ \left(\tfrac{c + 0.055}{1.055}\right)^{2.4}, & c > 0.04045 \end{cases}\qquad
 \text{cam} = (M_{\text{mix}}\,\text{lin}) \odot (0.5,\ 1.0,\ 0.6),\qquad
 e \sim \text{Poisson}(\text{cam}\cdot FW) + \mathcal{N}(0, \sigma_{\text{read}}^2)
 $$
@@ -68,7 +68,7 @@ A sweep of 12 settings keeps the best result by PSNR.
 This stage undoes the sensor model in reverse order:
 1. **White balance:** either gray-world gains $g_c = \overline{G}/\overline{c}$, or the true ("oracle") gains $1/(0.5,\ 1,\ 0.6)$.
 2. **Color correction matrix:** $M_{\text{mix}}^{-1}$, whose rows sum to 1, so grays stay gray.
-3. **Clip, then sRGB gamma.** An optional global Reinhard tone curve is available.
+3. **Clip, then sRGB gamma.** An optional tone curve exists but is not used in the results.
 
 ![Color crops: lake](docs/images/input_color.jpg)
 
@@ -92,11 +92,11 @@ Demosaic and denoise PSNR are measured against the noise-free camera RGB. WB + C
 - **Gray world fails on the blue scene but nearly works on the neutral one.** On the sky-dominated lake it gives 15.56 dB vs. 40.30 dB with oracle gains, and the photo turns orange. On the gray rock and white water of the waterfall it comes within 3.8 dB of oracle (27.02 vs. 30.84 dB).
 - **Color processing costs about 5 dB on both images.** Even with oracle WB, PSNR drops from 45.62 to 40.30 dB on the lake and from 35.99 to 30.84 dB on the waterfall. WB gains up to 2× and a CCM with diagonal values of about 1.3 plus negative off-diagonal values amplify the remaining error.
 - **Denoising gains more after color processing.** Measured on camera RGB, the best denoiser adds +1.38 dB on the lake and +0.24 dB on the waterfall. Measured on the final oracle image, it adds +2.01 dB (38.29 → 40.30) and +0.60 dB (30.24 → 30.84).
-- **The best bilateral σ_color tracks the noise level.** On the lake, dropping the full well 10× (10000 → 1000 e⁻, `run_pipeline.py --full-well 1000`) moved the best σ_color from 0.03 to 0.1. With Poisson noise, the noise std should grow by √10 ≈ 3.2. The sweep is coarse (steps of about 3×), so this agrees only to within an order of magnitude.
+- **The best bilateral σ_color tracks the noise level.** On the lake, dropping the full well 10× (10000 → 1000 e⁻, `run_pipeline.py --full-well 1000`) moved the best σ_color from 0.03 to 0.1. With Poisson noise, the noise std should grow by √10 ≈ 3.2. The measured ratio (0.1/0.03 ≈ 3.3) matches; the sweep is coarse (steps of ~3×), so it cannot pin the value down more precisely.
 
 ### Limitations
 - The raw data is **simulated from a JPEG**, not captured by a real sensor. The photo was already demosaiced, denoised and sharpened by the phone that took it.
-- **Bilinear demosaicing only.** There is no edge-aware method such as Malvar-He-Cutler or gradient-based demosaicing.
+- **Bilinear demosaicing only.** Better methods interpolate along edges rather than across them, and use the correlation between color channels; these are not implemented.
 - **The "oracle" WB and CCM use the known simulation parameters.** A real camera would need calibration and illuminant estimation.
 - **Not modeled:** black level, defective pixels, lens shading, sharpening and real tone mapping.
 - **PSNR depends on downscaling.** The waterfall at 2000 px packs more detail per pixel than the full-size lake, so the two images' absolute numbers aren't comparable.
@@ -135,3 +135,5 @@ data/                           test photos
 ## How this was built
 
 I designed each stage and reviewed every change. [Claude Code](https://claude.com/claude-code) wrote most of the code. The git history shows the project growing stage by stage.
+
+All photos in data/ were taken by me.
