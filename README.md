@@ -29,11 +29,11 @@ Stages are numbered in the order they were built. `run_pipeline.py` runs denoisi
 ### 1. Sensor simulation — `isp/sensor.py`
 The photo is decoded to linear light. A sensor color response is applied: crosstalk between color channels, then per-channel sensitivity. The result is sampled through an RGGB color filter array, shot noise and read noise are added, and it is quantized to 10 bits:
 
-$$
+```math
 \text{lin} = \begin{cases} c / 12.92, & c \le 0.04045 \\ \left(\tfrac{c + 0.055}{1.055}\right)^{2.4}, & c > 0.04045 \end{cases}\qquad
 \text{cam} = (M_{\text{mix}}\,\text{lin}) \odot (0.5,\ 1.0,\ 0.6),\qquad
 e \sim \text{Poisson}(\text{cam}\cdot FW) + \mathcal{N}(0, \sigma_{\text{read}}^2)
-$$
+```
 
 Defaults: full well $FW$ = 10000 e⁻, read noise 3 e⁻, fixed random seed. Stage 1 also saves the noise-free images in camera RGB and in linear sRGB as ground truth.
 
@@ -42,10 +42,10 @@ Defaults: full well $FW$ = 10000 e⁻, read noise 3 e⁻, fixed random seed. Sta
 ### 2. Demosaicing — `isp/demosaic.py`
 The mosaic is split into three sparse color planes and each one is convolved with a 3×3 kernel. Green sits on a checkerboard, so every missing green has 4 green neighbors in a "+" shape. Red and blue are missing either between 2 neighbors or between 4 diagonal ones, which is why their kernel has corner weights:
 
-$$
+```math
 K_G = \tfrac14\begin{bmatrix}0&1&0\\1&4&1\\0&1&0\end{bmatrix},\qquad
 K_{R,B} = \tfrac14\begin{bmatrix}1&2&1\\2&4&2\\1&2&1\end{bmatrix}
-$$
+```
 
 Bilinear interpolation averages across edges. That produces *zipper* patterns and *false color* fringes, which are clearly visible on the basalt columns:
 
